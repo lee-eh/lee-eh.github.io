@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>재학생 고용서비스 정보</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f9;color:#1d2530;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;line-height:1.5}
+header{background:#14366b;color:#fff;padding:22px 16px}
+header div,main{max-width:720px;margin:0 auto}
+h1{margin:0 0 4px;font-size:1.35rem}
+header p{margin:0;font-size:.9rem;opacity:.85}
+main{padding:12px 16px 40px}
+.tabs{display:flex;gap:6px;position:sticky;top:0;background:#f4f6f9;padding:8px 0}
+.tabs button{flex:1;padding:10px 4px;border:1px solid #c8d1de;border-radius:8px;background:#fff;font:inherit;font-size:.9rem;cursor:pointer;color:inherit}
+.tabs button[aria-selected="true"]{background:#14366b;border-color:#14366b;color:#fff;font-weight:700}
+input[type=search]{width:100%;padding:11px 12px;border:1px solid #c8d1de;border-radius:8px;font:inherit;margin:4px 0 10px}
+label{font-size:.9rem;display:flex;gap:6px;align-items:center;margin-bottom:10px}
+.filters{display:flex;gap:6px;margin-bottom:10px}
+.filters[hidden]{display:none}
+.filters select{flex:1;min-width:0;padding:9px 4px;border:1px solid #c8d1de;border-radius:8px;background:#fff;font:inherit;font-size:.85rem;color:inherit}
+.note{font-size:.85rem;background:#fff6dd;border-radius:8px;padding:10px 12px;margin:0 0 12px}
+.card{background:#fff;border:1px solid #dde3ec;border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.card.past{opacity:.55}
+.badge{display:inline-block;font-size:.8rem;font-weight:700;border-radius:6px;padding:2px 8px;background:#e8edf5;color:#14366b}
+.badge.soon{background:#fde5e3;color:#b3261e}
+h2{font-size:1.02rem;margin:8px 0 6px;word-break:keep-all}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0 0 10px;font-size:.9rem}
+dt{color:#66728a}
+dd{margin:0}
+a.go{display:block;text-align:center;background:#14366b;color:#fff;text-decoration:none;border-radius:8px;padding:10px;font-size:.92rem}
+.empty{text-align:center;color:#66728a;padding:30px 0}
+footer{font-size:.8rem;color:#66728a;margin-top:20px}
+</style>
+</head>
+<body>
+<header><div>
+<h1>재학생 고용서비스 정보</h1>
+<p>교내 프로그램, 외부 특강, 고용 정책을 한곳에 모았습니다. 마지막 업데이트: <span id="updated"></span></p>
+</div></header>
+<main>
+<div class="tabs" role="tablist" id="tabs"></div>
+<input type="search" id="q" placeholder="제목이나 내용으로 검색" aria-label="검색">
+<div class="filters" id="filters">
+<select id="fMode" aria-label="진행 방식"><option value="">진행 방식 전체</option><option>대면</option><option>화상</option><option>온라인</option></select>
+<select id="fHours" aria-label="인정 시간"><option value="">인정 시간 전체</option><option value="0-9">10시간 미만</option><option value="10-19">10~19시간</option><option value="20-999">20시간 이상</option></select>
+<select id="fCert" aria-label="수료증"><option value="">수료증 전체</option><option>발급</option><option>미발급</option><option>확인 필요</option></select>
+</div>
+<label><input type="checkbox" id="showPast"> 지난 정보 보기</label>
+<p class="note" id="note"></p>
+<div id="list"></div>
+<footer>일정과 신청 조건은 바뀔 수 있습니다. 신청 전에 원래 사이트에서 확인하세요.</footer>
+</main>
+<noscript><p style="padding:16px">이 페이지는 JavaScript를 켜야 보입니다.</p></noscript>
+<script>
+/* ===== 내용은 여기만 고치면 됩니다 =====
+   start: 신청 시작일("" 는 접수 중) / deadline: 신청 마감일 / modes: 대면, 화상, 온라인 / cert: 발급, 미발급, 확인 필요 / always: 상시 */
+const UPDATED = "2026-12-29";
+
+const TABS = {
+  campus:  { name: "교내 비교과", button: "신청하러 가기", note: "신청은 아주대 경력관리시스템에서 합니다. 수료증 발급 여부는 담당 부서에 확인하세요." },
+  outside: { name: "외부 특강",   button: "강의 보기",     note: "지금은 안내할 외부 특강이 없습니다." },
+  policy:  { name: "고용 정책",   button: "사이트 열기",   note: "수시로 확인하면 좋은 고용·청년정책 사이트입니다." }
+};
+
+const AJOU = "https://job.ajou.ac.kr/Career/CareerTask/ProgramList.aspx";
+const campus = (title, start, deadline, when, target, modes, place, hours, hoursText, pass, mileage) => ({
+  tab: "campus", title, start, deadline, modes, hours, cert: "확인 필요", url: AJOU,
+  info: [["진행 방식", modes.join(" · ") + (place ? " (" + place + ")" : "")], ["인정 시간", hoursText],
+         ["수료증", "확인 필요"], ["수료 기준", pass], ["교육 기간", when], ["대상", target],
+         ["신청 시작", start || "접수 중"], ["마일리지", mileage + "점"]] });
+const site = (title, desc, url) => ({ tab: "policy", title, always: true, info: [["내용", desc]], url });
+
+const ITEMS = [
+  campus("일잘러가 되기 위한 생성형 AI 실전 활용 교육", "", "2026-12-31", "2027-01-13 ~ 01-15 (13~18시)", "3~4학년 재학생 및 지역청년", ["화상"], "실시간 ZOOM", 15, "15시간", "80%(12시간) 이상 참여", 20),
+  campus("ADsP 데이터분석 준전문가 과정", "", "2027-01-01", "2027-01-18 ~ 01-22 (10~17시)", "3학년 이상 재학생·휴학생", ["화상"], "실시간 ZOOM", 30, "30시간", "출석 80%(24시간) 이상, 비디오 켜기, 만족도 조사", 30),
+  campus("3차 AX 실무 역량 진단 프로젝트", "", "2026-12-31", "진단 01-07 또는 01-08, 특강 01-30까지", "4학년 이상 (졸업생 등 가능)", ["온라인"], "특강 자율 수강, 진단 방식은 확인 필요", null, "진단 70분, 특강 시간 확인 필요", "확인 필요 (마감일이 안내문에는 12/31, 신청란에는 01/03)", 10),
+  campus("2026년 동계 취업완성 역량강화 캠프 '올인원'", "", "2027-01-15", "2027-01-20 ~ 01-22 (2박 3일)", "4학년 이상 재학·휴학·졸업생", ["대면"], "화성 YBM 연수원", 22, "22시간", "확인 필요", 30),
+  campus("[동계방학] Photoshop+ACP자격 과정", "", "2027-01-21", "2027-01-26 ~ 01-28 (13~18시)", "3학년 이상 재학·휴학·졸업생", ["화상"], "ZOOM", 15, "15시간", "80%(12시간) 이상 참여 + 자격시험 응시", 20),
+  campus("2026학년도 공인어학성적 제출", "", "2027-02-28", "2026-03-01 ~ 2027-02-28", "전 학년 재학·휴학·졸업생", ["온라인"], "성적 제출 (강의 아님)", null, "해당 없음", "해당 없음", 0),
+  campus("월간자소서 1월호(기초 서류특강, 1:1컨설팅)", "2026-12-30", "2027-01-20", "특강 01-21, 컨설팅 01-22 ~ 01-28", "전 학년 (대학원생 등 가능)", ["화상"], "ZOOM", 3, "특강 2시간 + 컨설팅 1시간(특강 수료자)", "출석 80% 이상, 비디오 켜기, 만족도 조사", 10),
+  campus("[동계] SQLD(SQL 개발자) 자격증 취득 과정", "2027-01-04", "2027-01-15", "2027-02-01 ~ 02-05 (10~17시)", "3·4학년 재학생·휴학생", ["화상"], "실시간 ZOOM", 30, "30시간", "출석 80%(24시간) 이상, 비디오 켜기, 만족도 조사", 30),
+  campus("[품질경영분야] 6시그마 Black Belt 자격증 취득 과정", "2027-01-04", "2027-01-17", "2027-01-26 ~ 01-29 (9~18시)", "6시그마 GB 자격증이 있는 3학년 이상", ["대면"], "다산관 111호", 32, "32시간", "출석 80%(26시간) 이상", 40),
+  campus("[동계방학] PremierePro+ACP자격 과정", "2027-01-04", "2027-01-27", "2027-02-01 ~ 02-03 (13~18시)", "3학년 이상 재학·휴학·졸업생", ["화상"], "ZOOM", 15, "15시간", "80%(12시간) 이상 참여 + 자격시험 응시", 20),
+  site("고용24", "채용정보, 취업지원, 직업훈련, 고용정책 안내", "https://www.work24.go.kr"),
+  site("온통청년", "일자리, 주거, 교육 등 청년정책 검색", "https://www.youthcenter.go.kr"),
+  site("경기청년포털", "경기도와 시·군의 청년 지원사업과 모집 일정", "https://youth.gg.go.kr")
+];
+/* ===== 여기까지 ===== */
+
+const $ = id => document.getElementById(id);
+let current = "campus";
+
+/* 오늘부터 마감일까지 남은 날수 (마감일 없으면 null) */
+function daysLeft(item) {
+  if (!item.deadline) return null;
+  const [y, m, d] = item.deadline.split("-").map(Number);
+  const now = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+/* 정렬: 마감일 있는 것(가까운 순) → 신청 전 → 상시 → 지난 것 */
+function rank(item) {
+  const n = daysLeft(item);
+  if (n !== null) return n < 0 ? 100000 - n : n;
+  return 20000;
+}
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function card(item) {
+  const n = daysLeft(item);
+  const box = el("article", "", "card" + (n !== null && n < 0 ? " past" : ""));
+  let label = "상시";
+  if (n !== null) label = n < 0 ? "마감" : (n === 0 ? "오늘 마감" : "D-" + n) + (n > 0 && n <= 7 ? " · 마감 임박" : "");
+  if (item.start && daysLeft({ deadline: item.start }) > 0) label = "신청 전 · " + label;
+  box.append(el("span", label, "badge" + (n !== null && n >= 0 && n <= 7 ? " soon" : "")), el("h2", item.title));
+  const dl = el("dl");
+  const rows = item.always ? item.info : [...item.info, ["신청 마감", item.deadline]];
+  rows.forEach(([k, v]) => dl.append(el("dt", k), el("dd", v)));
+  const a = el("a", TABS[item.tab].button, "go");
+  a.href = item.url; a.target = "_blank"; a.rel = "noopener";
+  box.append(dl, a);
+  return box;
+}
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  const mode = $("fMode").value, range = $("fHours").value.split("-").map(Number), cert = $("fCert").value;
+  const filtered = current === "campus";
+  $("filters").hidden = !filtered;
+  const items = ITEMS
+    .filter(i => i.tab === current)
+    .filter(i => !filtered || !mode || i.modes.includes(mode))
+    .filter(i => !filtered || !$("fHours").value || (i.hours !== null && i.hours >= range[0] && i.hours <= range[1]))
+    .filter(i => !filtered || !cert || i.cert === cert)
+    .filter(i => $("showPast").checked || !(daysLeft(i) < 0 && i.deadline))
+    .filter(i => (i.title + " " + i.info.map(r => r.join(" ")).join(" ")).toLowerCase().includes(q))
+    .sort((a, b) => rank(a) - rank(b));
+  $("note").textContent = TABS[current].note;
+  $("list").replaceChildren(...(items.length ? items.map(card) : [el("p", "해당하는 정보가 없습니다.", "empty")]));
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === current));
+}
+
+Object.entries(TABS).forEach(([key, t]) => {
+  const b = el("button", t.name);
+  b.type = "button"; b.role = "tab"; b.dataset.tab = key;
+  b.onclick = () => { current = key; render(); };
+  $("tabs").append(b);
+});
+$("updated").textContent = UPDATED;
+$("q").oninput = render;
+["showPast", "fMode", "fHours", "fCert"].forEach(id => $(id).onchange = render);
+render();
+</script>
+</body>
+</html>
